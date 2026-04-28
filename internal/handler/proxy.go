@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/hafidzilkhairi/ccproxy/internal/domain"
@@ -28,6 +29,7 @@ type ProxyHandler struct {
 	usage           UsageRecorder
 	anthropicAPIKey string
 	anthropicBase   string
+	httpClient      *http.Client
 }
 
 func NewProxyHandler(auth AuthServicer, usage UsageRecorder, anthropicAPIKey, anthropicBase string) *ProxyHandler {
@@ -36,11 +38,11 @@ func NewProxyHandler(auth AuthServicer, usage UsageRecorder, anthropicAPIKey, an
 		usage:           usage,
 		anthropicAPIKey: anthropicAPIKey,
 		anthropicBase:   anthropicBase,
+		httpClient:      &http.Client{Timeout: 10 * time.Minute},
 	}
 }
 
 func (h *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// Extract employee token from Authorization header.
 	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if token == "" {
 		http.Error(w, `{"error":"missing authorization"}`, http.StatusUnauthorized)
@@ -59,6 +61,7 @@ func (h *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := h.auth.CheckRateLimit(r.Context(), user); err != nil {
+		slog.Info("rate limit hit", "user_id", user.ID, "path", r.URL.Path)
 		http.Error(w, `{"error":"rate limit exceeded"}`, http.StatusTooManyRequests)
 		return
 	}
@@ -81,7 +84,6 @@ func (h *ProxyHandler) forward(w http.ResponseWriter, r *http.Request, user *dom
 		return
 	}
 
-	// Copy headers, replace auth.
 	for k, vv := range r.Header {
 		if strings.EqualFold(k, "Authorization") || strings.EqualFold(k, "Host") {
 			continue
@@ -91,17 +93,19 @@ func (h *ProxyHandler) forward(w http.ResponseWriter, r *http.Request, user *dom
 		}
 	}
 	req.Header.Set("Authorization", "Bearer "+h.anthropicAPIKey)
-	req.Header.Set("anthropic-version", r.Header.Get("anthropic-version"))
+	if v := r.Header.Get("anthropic-version"); v != "" {
+		req.Header.Set("anthropic-version", v)
+	}
 
-	resp, err := http.DefaultClient.Do(req)
+	upstreamStart := time.Now()
+	resp, err := h.httpClient.Do(req)
 	if err != nil {
-		slog.Error("upstream request failed", "err", err)
+		slog.Error("upstream request failed", "err", err, "user_id", user.ID, "path", r.URL.Path)
 		http.Error(w, `{"error":"upstream error"}`, http.StatusBadGateway)
 		return
 	}
 	defer resp.Body.Close()
 
-	// Copy response headers.
 	for k, vv := range resp.Header {
 		for _, v := range vv {
 			w.Header().Add(k, v)
@@ -109,32 +113,41 @@ func (h *ProxyHandler) forward(w http.ResponseWriter, r *http.Request, user *dom
 	}
 	w.WriteHeader(resp.StatusCode)
 
-	contentType := resp.Header.Get("Content-Type")
-	isStream := strings.Contains(contentType, "text/event-stream")
-
+	isStream := strings.Contains(resp.Header.Get("Content-Type"), "text/event-stream")
 	if isStream {
-		h.streamResponse(w, resp.Body, r.URL.Path, user, body)
+		h.streamResponse(w, resp.Body, r.URL.Path, user)
 	} else {
-		h.bufferResponse(w, resp.Body, r.URL.Path, user, body)
+		h.bufferResponse(w, resp.Body, r.URL.Path, user)
 	}
+
+	slog.Info("upstream complete",
+		"user_id", user.ID,
+		"path", r.URL.Path,
+		"status", resp.StatusCode,
+		"upstream_ms", time.Since(upstreamStart).Milliseconds(),
+		"streaming", isStream,
+	)
 }
 
-// streamResponse passes SSE chunks through to the client while collecting token counts.
-func (h *ProxyHandler) streamResponse(w http.ResponseWriter, body io.Reader, path string, user *domain.User, reqBody []byte) {
+func (h *ProxyHandler) streamResponse(w http.ResponseWriter, body io.Reader, path string, user *domain.User) {
 	flusher, canFlush := w.(http.Flusher)
 
 	var inputTokens, outputTokens int
 	var model string
 
 	scanner := bufio.NewScanner(body)
+	scanner.Buffer(make([]byte, 64*1024), 1024*1024) // up to 1 MiB per SSE line
+
 	for scanner.Scan() {
 		line := scanner.Text()
-		w.Write([]byte(line + "\n"))
+		if _, err := w.Write([]byte(line + "\n")); err != nil {
+			slog.Warn("client write failed", "err", err, "user_id", user.ID)
+			return
+		}
 		if canFlush {
 			flusher.Flush()
 		}
 
-		// Parse SSE data lines for usage metadata.
 		if !strings.HasPrefix(line, "data: ") {
 			continue
 		}
@@ -158,37 +171,53 @@ func (h *ProxyHandler) streamResponse(w http.ResponseWriter, body io.Reader, pat
 			outputTokens = event.Usage.OutputTokens
 		}
 	}
-
-	if model != "" && (inputTokens > 0 || outputTokens > 0) {
-		go h.usage.Record(context.Background(), user.ID, model, path, inputTokens, outputTokens)
+	if err := scanner.Err(); err != nil {
+		slog.Warn("sse scan error", "err", err, "user_id", user.ID)
 	}
+
+	h.recordUsage(user.ID, model, path, inputTokens, outputTokens)
 }
 
-// bufferResponse reads the full response, writes it, then logs usage.
-func (h *ProxyHandler) bufferResponse(w http.ResponseWriter, body io.Reader, path string, user *domain.User, reqBody []byte) {
+func (h *ProxyHandler) bufferResponse(w http.ResponseWriter, body io.Reader, path string, user *domain.User) {
 	data, err := io.ReadAll(body)
 	if err != nil {
-		slog.Error("read upstream response", "err", err)
+		slog.Error("read upstream response", "err", err, "user_id", user.ID)
 		return
 	}
-	w.Write(data)
+	if _, err := w.Write(data); err != nil {
+		slog.Warn("client write failed", "err", err, "user_id", user.ID)
+	}
 
 	var resp anthropicResponse
 	if err := json.Unmarshal(data, &resp); err != nil {
 		return
 	}
-	if resp.Model == "" || resp.Usage == nil {
+	if resp.Usage == nil {
 		return
 	}
 
-	go h.usage.Record(context.Background(), user.ID, resp.Model, path, resp.Usage.InputTokens, resp.Usage.OutputTokens)
+	h.recordUsage(user.ID, resp.Model, path, resp.Usage.InputTokens, resp.Usage.OutputTokens)
 }
 
-// SSE event shapes for token extraction.
+// recordUsage fires usage logging asynchronously. Failures are logged but never
+// affect the served request.
+func (h *ProxyHandler) recordUsage(userID uuid.UUID, model, path string, in, out int) {
+	if model == "" || (in == 0 && out == 0) {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := h.usage.Record(ctx, userID, model, path, in, out); err != nil {
+			slog.Error("usage record failed", "err", err, "user_id", userID, "path", path)
+		}
+	}()
+}
+
 type sseEvent struct {
-	Type    string       `json:"type"`
-	Message *sseMessage  `json:"message"`
-	Usage   *tokenUsage  `json:"usage"`
+	Type    string      `json:"type"`
+	Message *sseMessage `json:"message"`
+	Usage   *tokenUsage `json:"usage"`
 }
 
 type sseMessage struct {

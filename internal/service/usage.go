@@ -20,6 +20,7 @@ var modelPricing = map[string][2]float64{
 type UsageLogRepo interface {
 	Create(ctx context.Context, log *domain.UsageLog) error
 	Aggregate(ctx context.Context, f repository.UsageFilter) ([]domain.UsageLog, error)
+	Summarize(ctx context.Context, f repository.UsageFilter) ([]repository.UsageSummary, error)
 }
 
 type UsageService struct {
@@ -56,6 +57,14 @@ func (s *UsageService) Query(ctx context.Context, f repository.UsageFilter) ([]d
 		return nil, fmt.Errorf("[service.UsageService.Query] aggregate: %w", err)
 	}
 	return logs, nil
+}
+
+func (s *UsageService) Summary(ctx context.Context, f repository.UsageFilter) ([]repository.UsageSummary, error) {
+	summary, err := s.logs.Summarize(ctx, f)
+	if err != nil {
+		return nil, fmt.Errorf("[service.UsageService.Summary] summarize: %w", err)
+	}
+	return summary, nil
 }
 
 func calcCost(model string, input, output int) float64 {

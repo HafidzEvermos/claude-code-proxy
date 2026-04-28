@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -21,6 +22,7 @@ type UserManager interface {
 
 type UsageQuerier interface {
 	Query(ctx context.Context, f repository.UsageFilter) ([]domain.UsageLog, error)
+	Summary(ctx context.Context, f repository.UsageFilter) ([]repository.UsageSummary, error)
 }
 
 type AdminHandler struct {
@@ -52,6 +54,8 @@ func (h *AdminHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.updateUser(w, r, strings.TrimPrefix(path, "/users/"))
 	case r.Method == http.MethodGet && path == "/usage":
 		h.getUsage(w, r)
+	case r.Method == http.MethodGet && path == "/usage/summary":
+		h.getUsageSummary(w, r)
 	default:
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
 	}
@@ -148,32 +152,10 @@ func (h *AdminHandler) updateUser(w http.ResponseWriter, r *http.Request, rawID 
 }
 
 func (h *AdminHandler) getUsage(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	f := repository.UsageFilter{}
-
-	if v := q.Get("user_id"); v != "" {
-		id, err := uuid.Parse(v)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid user_id"})
-			return
-		}
-		f.UserID = &id
-	}
-	if v := q.Get("start"); v != "" {
-		t, err := time.Parse(time.RFC3339, v)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid start date"})
-			return
-		}
-		f.StartDate = &t
-	}
-	if v := q.Get("end"); v != "" {
-		t, err := time.Parse(time.RFC3339, v)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid end date"})
-			return
-		}
-		f.EndDate = &t
+	f, err := parseUsageFilter(r)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
 	}
 
 	logs, err := h.usage.Query(r.Context(), f)
@@ -182,6 +164,67 @@ func (h *AdminHandler) getUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, logs)
+}
+
+func (h *AdminHandler) getUsageSummary(w http.ResponseWriter, r *http.Request) {
+	f, err := parseUsageFilter(r)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
+	summary, err := h.usage.Summary(r.Context(), f)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+
+	type summaryView struct {
+		UserID       uuid.UUID `json:"user_id"`
+		Name         string    `json:"name"`
+		Email        string    `json:"email"`
+		InputTokens  int       `json:"input_tokens"`
+		OutputTokens int       `json:"output_tokens"`
+		CostUSD      float64   `json:"cost_usd"`
+		RequestCount int       `json:"request_count"`
+	}
+	views := make([]summaryView, len(summary))
+	for i, s := range summary {
+		views[i] = summaryView{
+			UserID: s.UserID, Name: s.FullName, Email: s.Email,
+			InputTokens: s.InputTokens, OutputTokens: s.OutputTokens,
+			CostUSD: s.CostUSD, RequestCount: s.RequestCount,
+		}
+	}
+	writeJSON(w, http.StatusOK, views)
+}
+
+func parseUsageFilter(r *http.Request) (repository.UsageFilter, error) {
+	q := r.URL.Query()
+	f := repository.UsageFilter{}
+
+	if v := q.Get("user_id"); v != "" {
+		id, err := uuid.Parse(v)
+		if err != nil {
+			return f, fmt.Errorf("invalid user_id")
+		}
+		f.UserID = &id
+	}
+	if v := q.Get("start"); v != "" {
+		t, err := time.Parse(time.RFC3339, v)
+		if err != nil {
+			return f, fmt.Errorf("invalid start date")
+		}
+		f.StartDate = &t
+	}
+	if v := q.Get("end"); v != "" {
+		t, err := time.Parse(time.RFC3339, v)
+		if err != nil {
+			return f, fmt.Errorf("invalid end date")
+		}
+		f.EndDate = &t
+	}
+	return f, nil
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -93,4 +94,71 @@ func (r *UsageLogRepository) Aggregate(ctx context.Context, f UsageFilter) ([]do
 		return nil, fmt.Errorf("[repository.UsageLogRepository.Aggregate] rows: %w", err)
 	}
 	return logs, nil
+}
+
+type UsageSummary struct {
+	UserID       uuid.UUID
+	FullName     string
+	Email        string
+	InputTokens  int
+	OutputTokens int
+	CostUSD      float64
+	RequestCount int
+}
+
+func (r *UsageLogRepository) Summarize(ctx context.Context, f UsageFilter) ([]UsageSummary, error) {
+	q := fmt.Sprintf(`
+		SELECT u.id, u.full_name, u.email,
+		       COALESCE(SUM(l.input_tokens), 0)  AS input_tokens,
+		       COALESCE(SUM(l.output_tokens), 0) AS output_tokens,
+		       COALESCE(SUM(l.cost_usd), 0)      AS cost_usd,
+		       COUNT(l.id)                       AS request_count
+		FROM %s u
+		LEFT JOIN %s l ON l.user_id = u.id`, r.tbl("users"), r.tbl("usage_logs"))
+
+	args := []any{}
+	n := 1
+	conds := []string{}
+
+	if f.UserID != nil {
+		conds = append(conds, fmt.Sprintf("u.id = $%d", n))
+		args = append(args, *f.UserID)
+		n++
+	}
+	if f.StartDate != nil {
+		conds = append(conds, fmt.Sprintf("(l.created_at IS NULL OR l.created_at >= $%d)", n))
+		args = append(args, *f.StartDate)
+		n++
+	}
+	if f.EndDate != nil {
+		conds = append(conds, fmt.Sprintf("(l.created_at IS NULL OR l.created_at <= $%d)", n))
+		args = append(args, *f.EndDate)
+		n++
+	}
+	if len(conds) > 0 {
+		q += " WHERE " + strings.Join(conds, " AND ")
+	}
+	q += " GROUP BY u.id, u.full_name, u.email ORDER BY cost_usd DESC"
+
+	rows, err := r.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, fmt.Errorf("[repository.UsageLogRepository.Summarize] query: %w", err)
+	}
+	defer rows.Close()
+
+	var summaries []UsageSummary
+	for rows.Next() {
+		var s UsageSummary
+		if err := rows.Scan(
+			&s.UserID, &s.FullName, &s.Email,
+			&s.InputTokens, &s.OutputTokens, &s.CostUSD, &s.RequestCount,
+		); err != nil {
+			return nil, fmt.Errorf("[repository.UsageLogRepository.Summarize] scan: %w", err)
+		}
+		summaries = append(summaries, s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("[repository.UsageLogRepository.Summarize] rows: %w", err)
+	}
+	return summaries, nil
 }

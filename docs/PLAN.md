@@ -155,11 +155,11 @@ Supported endpoints:
 - [x] Structured logging (request ID, user ID, latency)
 - [x] `.env.example` with all required vars
 
-### M5 — Hardening (next)
-- [ ] Migration runner on startup (embed migrations, auto-apply)
-- [ ] Graceful degradation: if usage log write fails, don't fail the request
-- [ ] Response latency logging (upstream round-trip time)
-- [ ] `/admin/usage` summary view (total cost per user, not raw rows)
+### M5 — Hardening ✅
+- [x] Migration runner on startup (embed migrations, auto-apply)
+- [x] Graceful degradation: if usage log write fails, don't fail the request
+- [x] Response latency logging (upstream round-trip time)
+- [x] `/admin/usage/summary` view (total cost per user, not raw rows)
 
 ---
 

@@ -15,6 +15,7 @@ import (
 	_ "github.com/lib/pq"
 
 	"github.com/hafidzilkhairi/ccproxy/internal/config"
+	"github.com/hafidzilkhairi/ccproxy/internal/database"
 	"github.com/hafidzilkhairi/ccproxy/internal/handler"
 	"github.com/hafidzilkhairi/ccproxy/internal/repository"
 	"github.com/hafidzilkhairi/ccproxy/internal/service"
@@ -38,6 +39,11 @@ func main() {
 
 	if err := db.PingContext(context.Background()); err != nil {
 		slog.Error("ping db", "err", err)
+		os.Exit(1)
+	}
+
+	if err := database.RunMigrations(db, cfg.DBSchema); err != nil {
+		slog.Error("run migrations", "err", err)
 		os.Exit(1)
 	}
 
