@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -58,11 +59,21 @@ func main() {
 	// Handlers
 	proxyHandler := handler.NewProxyHandler(authSvc, usageSvc, cfg.AnthropicAPIKey, cfg.AnthropicBaseURL)
 	adminHandler := handler.NewAdminHandler(authSvc, usageSvc, cfg.AdminToken)
+	meHandler, err := handler.NewMeHandler(authSvc, usageRepo)
+	if err != nil {
+		slog.Error("init me handler", "err", err)
+		os.Exit(1)
+	}
 
-	// Proxy server
+	// Proxy server: routes /me* to MeHandler, everything else to proxy.
+	proxyMux := http.NewServeMux()
+	proxyMux.Handle("/me", meHandler)
+	proxyMux.Handle("/me/", meHandler)
+	proxyMux.Handle("/", proxyHandler)
+
 	proxySrv := &http.Server{
 		Addr:    fmt.Sprintf(":%s", cfg.ServerPort),
-		Handler: withRequestID(proxyHandler),
+		Handler: withRequestID(proxyMux),
 	}
 
 	// Admin server (separate port)
@@ -107,10 +118,11 @@ func main() {
 
 func withRequestID(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		rid := r.Header.Get("X-Request-Id")
+		rid := strings.TrimSpace(r.Header.Get("X-Request-Id"))
 		if rid == "" {
 			rid = fmt.Sprintf("%d", time.Now().UnixNano())
 		}
+		w.Header().Set("X-Proxy-Request-Id", rid)
 		slog.Info("request", "method", r.Method, "path", r.URL.Path, "request_id", rid)
 		next.ServeHTTP(w, r)
 	})

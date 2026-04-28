@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Claude Code Proxy — {{.Name}}</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            max-width: 640px;
+            margin: 4em auto;
+            padding: 0 1em;
+            color: #1a1a1a;
+            background: #fafafa;
+        }
+        h1 { font-size: 1.4em; margin-bottom: 0.2em; }
+        .email { color: #666; margin-bottom: 2em; }
+        .card {
+            background: white;
+            border: 1px solid #e0e0e0;
+            border-radius: 6px;
+            padding: 1.5em;
+            margin-bottom: 1em;
+        }
+        .label { font-size: 0.85em; color: #888; text-transform: uppercase; letter-spacing: 0.5px; }
+        .value { font-size: 1.6em; font-weight: 600; margin-top: 0.2em; }
+        .bar {
+            background: #f0f0f0;
+            border-radius: 4px;
+            height: 8px;
+            margin-top: 1em;
+            overflow: hidden;
+        }
+        .bar-fill {
+            background: #2563eb;
+            height: 100%;
+            transition: width 0.3s;
+        }
+        .bar-fill.warn  { background: #f59e0b; }
+        .bar-fill.over  { background: #dc2626; }
+        .meta { font-size: 0.85em; color: #666; margin-top: 0.5em; }
+    </style>
+</head>
+<body>
+    <h1>{{.Name}}</h1>
+    <div class="email">{{.Email}}</div>
+
+    <div class="card">
+        <div class="label">Tokens used today</div>
+        <div class="value">{{.TokensUsed}}</div>
+        {{if .Unlimited}}
+            <div class="meta">No daily limit set</div>
+        {{else}}
+            <div class="bar">
+                <div class="bar-fill {{if ge .PercentUsed 100.0}}over{{else if ge .PercentUsed 80.0}}warn{{end}}"
+                     style="width: {{if ge .PercentUsed 100.0}}100{{else}}{{printf "%.1f" .PercentUsed}}{{end}}%"></div>
+            </div>
+            <div class="meta">{{printf "%.1f" .PercentUsed}}% of {{.DailyTokenLimit}} daily limit</div>
+        {{end}}
+    </div>
+</body>
+</html>

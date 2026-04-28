@@ -162,3 +162,59 @@ func (r *UsageLogRepository) Summarize(ctx context.Context, f UsageFilter) ([]Us
 	}
 	return summaries, nil
 }
+
+type DailyUsage struct {
+	Date         time.Time
+	InputTokens  int
+	OutputTokens int
+	CostUSD      float64
+	RequestCount int
+}
+
+func (r *UsageLogRepository) TodayTotalForUser(ctx context.Context, userID uuid.UUID) (int, error) {
+	q := fmt.Sprintf(`
+		SELECT COALESCE(SUM(input_tokens + output_tokens), 0)
+		FROM %s
+		WHERE user_id = $1 AND created_at >= $2`, r.tbl("usage_logs"))
+
+	midnight := time.Now().UTC().Truncate(24 * time.Hour)
+	var total int
+	if err := r.db.QueryRowContext(ctx, q, userID, midnight).Scan(&total); err != nil {
+		return 0, fmt.Errorf("[repository.UsageLogRepository.TodayTotalForUser] query: %w", err)
+	}
+	return total, nil
+}
+
+func (r *UsageLogRepository) DailyByUser(ctx context.Context, userID uuid.UUID, days int) ([]DailyUsage, error) {
+	since := time.Now().UTC().Truncate(24 * time.Hour).AddDate(0, 0, -(days - 1))
+
+	q := fmt.Sprintf(`
+		SELECT date_trunc('day', created_at) AS day,
+		       COALESCE(SUM(input_tokens), 0)  AS input_tokens,
+		       COALESCE(SUM(output_tokens), 0) AS output_tokens,
+		       COALESCE(SUM(cost_usd), 0)      AS cost_usd,
+		       COUNT(id)                       AS request_count
+		FROM %s
+		WHERE user_id = $1 AND created_at >= $2
+		GROUP BY day
+		ORDER BY day DESC`, r.tbl("usage_logs"))
+
+	rows, err := r.db.QueryContext(ctx, q, userID, since)
+	if err != nil {
+		return nil, fmt.Errorf("[repository.UsageLogRepository.DailyByUser] query: %w", err)
+	}
+	defer rows.Close()
+
+	var daily []DailyUsage
+	for rows.Next() {
+		var d DailyUsage
+		if err := rows.Scan(&d.Date, &d.InputTokens, &d.OutputTokens, &d.CostUSD, &d.RequestCount); err != nil {
+			return nil, fmt.Errorf("[repository.UsageLogRepository.DailyByUser] scan: %w", err)
+		}
+		daily = append(daily, d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("[repository.UsageLogRepository.DailyByUser] rows: %w", err)
+	}
+	return daily, nil
+}

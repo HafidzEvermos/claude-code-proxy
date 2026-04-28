@@ -161,6 +161,23 @@ Supported endpoints:
 - [x] Response latency logging (upstream round-trip time)
 - [x] `/admin/usage/summary` view (total cost per user, not raw rows)
 
+### M6 — Self-Service Visibility ✅
+
+**Goal:** let employees see their own usage without going through an admin.
+Reduces support load and gives users feedback on their own consumption.
+
+- [x] `GET /me/usage` — authenticated with employee token, returns today's usage
+  - input/output tokens used today, daily limit, % consumed, estimated cost
+- [x] `GET /me/usage/history?days=7` — daily breakdown for last N days
+- [x] `GET /me` — current user info (name, email, daily limit)
+- [x] Add `X-Proxy-Request-Id` header on all proxy responses for support tickets
+- [x] Lightweight HTML page at `/me` rendering the same data (no JS framework, just `html/template`)
+
+**Out of scope (kept for later milestones):**
+- SSO / OAuth (M7)
+- Per-team / department quotas (M8)
+- Real-time usage alerts (M9)
+
 ---
 
 ## Environment Variables
