@@ -1,0 +1,96 @@
+package repository
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/hafidzilkhairi/ccproxy/internal/domain"
+)
+
+type UsageLogRepository struct {
+	db     *sql.DB
+	schema string
+}
+
+func NewUsageLogRepository(db *sql.DB, schema string) *UsageLogRepository {
+	return &UsageLogRepository{db: db, schema: schema}
+}
+
+func (r *UsageLogRepository) tbl(name string) string {
+	return fmt.Sprintf(`"%s".%s`, r.schema, name)
+}
+
+func (r *UsageLogRepository) Create(ctx context.Context, log *domain.UsageLog) error {
+	q := fmt.Sprintf(`
+		INSERT INTO %s (id, user_id, model_name, input_tokens, output_tokens, cost_usd, endpoint, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, r.tbl("usage_logs"))
+
+	_, err := r.db.ExecContext(ctx, q,
+		log.ID, log.UserID, log.Model,
+		log.InputTokens, log.OutputTokens, log.CostUSD,
+		log.Endpoint, log.CreatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("[repository.UsageLogRepository.Create] exec: %w", err)
+	}
+	return nil
+}
+
+type UsageFilter struct {
+	UserID    *uuid.UUID
+	StartDate *time.Time
+	EndDate   *time.Time
+}
+
+func (r *UsageLogRepository) Aggregate(ctx context.Context, f UsageFilter) ([]domain.UsageLog, error) {
+	q := fmt.Sprintf(`
+		SELECT id, user_id, model_name, input_tokens, output_tokens, cost_usd, endpoint, created_at
+		FROM %s WHERE 1=1`, r.tbl("usage_logs"))
+
+	args := []any{}
+	n := 1
+
+	if f.UserID != nil {
+		q += fmt.Sprintf(" AND user_id = $%d", n)
+		args = append(args, *f.UserID)
+		n++
+	}
+	if f.StartDate != nil {
+		q += fmt.Sprintf(" AND created_at >= $%d", n)
+		args = append(args, *f.StartDate)
+		n++
+	}
+	if f.EndDate != nil {
+		q += fmt.Sprintf(" AND created_at <= $%d", n)
+		args = append(args, *f.EndDate)
+		n++
+	}
+
+	q += " ORDER BY created_at DESC"
+
+	rows, err := r.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, fmt.Errorf("[repository.UsageLogRepository.Aggregate] query: %w", err)
+	}
+	defer rows.Close()
+
+	var logs []domain.UsageLog
+	for rows.Next() {
+		var l domain.UsageLog
+		if err := rows.Scan(
+			&l.ID, &l.UserID, &l.Model,
+			&l.InputTokens, &l.OutputTokens, &l.CostUSD,
+			&l.Endpoint, &l.CreatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("[repository.UsageLogRepository.Aggregate] scan: %w", err)
+		}
+		logs = append(logs, l)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("[repository.UsageLogRepository.Aggregate] rows: %w", err)
+	}
+	return logs, nil
+}
