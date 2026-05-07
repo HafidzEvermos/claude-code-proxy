@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/HafidzEvermos/claude-code-proxy/internal/domain"
+	"github.com/HafidzEvermos/claude-code-proxy/internal/repository"
 	"github.com/google/uuid"
-	"github.com/hafidzilkhairi/ccproxy/internal/domain"
-	"github.com/hafidzilkhairi/ccproxy/internal/repository"
 )
 
 type UserManager interface {
@@ -26,9 +26,9 @@ type UsageQuerier interface {
 }
 
 type AdminHandler struct {
-	users  UserManager
-	usage  UsageQuerier
-	token  string
+	users UserManager
+	usage UsageQuerier
+	token string
 }
 
 func NewAdminHandler(users UserManager, usage UsageQuerier, adminToken string) *AdminHandler {
@@ -107,7 +107,7 @@ func (h *AdminHandler) listUsers(w http.ResponseWriter, r *http.Request) {
 		views[i] = userView{
 			ID: u.ID, FullName: u.FullName, Email: u.Email,
 			DailyTokenLimit: u.DailyTokenLimit,
-			IsActive: u.IsActive, CreatedAt: u.CreatedAt,
+			IsActive:        u.IsActive, CreatedAt: u.CreatedAt,
 		}
 	}
 	writeJSON(w, http.StatusOK, views)

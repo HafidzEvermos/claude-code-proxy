@@ -5,16 +5,16 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/HafidzEvermos/claude-code-proxy/internal/domain"
+	"github.com/HafidzEvermos/claude-code-proxy/internal/repository"
 	"github.com/google/uuid"
-	"github.com/hafidzilkhairi/ccproxy/internal/domain"
-	"github.com/hafidzilkhairi/ccproxy/internal/repository"
 )
 
 // pricing per million tokens (as of 2025, adjust as needed)
 var modelPricing = map[string][2]float64{
-	"claude-opus-4-7":             {15.0, 75.0},
-	"claude-sonnet-4-6":           {3.0, 15.0},
-	"claude-haiku-4-5-20251001":   {0.8, 4.0},
+	"claude-opus-4-7":           {15.0, 75.0},
+	"claude-sonnet-4-6":         {3.0, 15.0},
+	"claude-haiku-4-5-20251001": {0.8, 4.0},
 }
 
 type UsageLogRepo interface {

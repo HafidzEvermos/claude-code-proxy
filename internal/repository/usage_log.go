@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/HafidzEvermos/claude-code-proxy/internal/domain"
 	"github.com/google/uuid"
-	"github.com/hafidzilkhairi/ccproxy/internal/domain"
 )
 
 type UsageLogRepository struct {
@@ -186,7 +186,7 @@ func (r *UsageLogRepository) TodayTotalForUser(ctx context.Context, userID uuid.
 }
 
 func (r *UsageLogRepository) DailyByUser(ctx context.Context, userID uuid.UUID, days int) ([]DailyUsage, error) {
-	since := time.Now().UTC().Truncate(24 * time.Hour).AddDate(0, 0, -(days - 1))
+	since := time.Now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -(days - 1))
 
 	q := fmt.Sprintf(`
 		SELECT date_trunc('day', created_at) AS day,

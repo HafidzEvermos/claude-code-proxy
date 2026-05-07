@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/HafidzEvermos/claude-code-proxy/internal/domain"
+	"github.com/HafidzEvermos/claude-code-proxy/internal/repository"
 	"github.com/google/uuid"
-	"github.com/hafidzilkhairi/ccproxy/internal/domain"
-	"github.com/hafidzilkhairi/ccproxy/internal/repository"
 )
 
 type MeAuthServicer interface {
@@ -100,10 +100,10 @@ func (h *MeHandler) todayUsage(w http.ResponseWriter, r *http.Request, user *dom
 	}
 
 	resp := map[string]any{
-		"date":         time.Now().UTC().Format("2006-01-02"),
-		"tokens_used":  used,
-		"daily_limit":  user.DailyTokenLimit,
-		"unlimited":    user.DailyTokenLimit == 0,
+		"date":        time.Now().UTC().Format("2006-01-02"),
+		"tokens_used": used,
+		"daily_limit": user.DailyTokenLimit,
+		"unlimited":   user.DailyTokenLimit == 0,
 	}
 	if user.DailyTokenLimit > 0 {
 		resp["percent_used"] = float64(used) / float64(user.DailyTokenLimit) * 100

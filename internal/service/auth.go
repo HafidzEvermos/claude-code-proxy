@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/HafidzEvermos/claude-code-proxy/internal/domain"
+	"github.com/HafidzEvermos/claude-code-proxy/internal/util"
 	"github.com/google/uuid"
-	"github.com/hafidzilkhairi/ccproxy/internal/domain"
-	"github.com/hafidzilkhairi/ccproxy/internal/util"
 	"golang.org/x/crypto/bcrypt"
 )
 

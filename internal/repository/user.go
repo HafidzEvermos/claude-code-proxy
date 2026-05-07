@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/HafidzEvermos/claude-code-proxy/internal/domain"
 	"github.com/google/uuid"
-	"github.com/hafidzilkhairi/ccproxy/internal/domain"
 )
 
 type UserRepository struct {

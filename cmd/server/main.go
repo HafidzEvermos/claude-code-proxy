@@ -15,11 +15,11 @@ import (
 	"github.com/joho/godotenv"
 	_ "github.com/lib/pq"
 
-	"github.com/hafidzilkhairi/ccproxy/internal/config"
-	"github.com/hafidzilkhairi/ccproxy/internal/database"
-	"github.com/hafidzilkhairi/ccproxy/internal/handler"
-	"github.com/hafidzilkhairi/ccproxy/internal/repository"
-	"github.com/hafidzilkhairi/ccproxy/internal/service"
+	"github.com/HafidzEvermos/claude-code-proxy/internal/config"
+	"github.com/HafidzEvermos/claude-code-proxy/internal/database"
+	"github.com/HafidzEvermos/claude-code-proxy/internal/handler"
+	"github.com/HafidzEvermos/claude-code-proxy/internal/repository"
+	"github.com/HafidzEvermos/claude-code-proxy/internal/service"
 )
 
 func main() {

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/HafidzEvermos/claude-code-proxy/internal/domain"
 	"github.com/google/uuid"
-	"github.com/hafidzilkhairi/ccproxy/internal/domain"
 )
 
 type AuthServicer interface {
